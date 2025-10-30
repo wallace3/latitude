@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CRM Latitude</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1B365D"/>
+
+  <!-- Fuentes -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Librerías -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.19.3/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/sortablejs@1.15.0/Sortable.min.js"></script>
+
+  <!-- Service Worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(()=>{});
+      });
+    }
+  </script>
+
+  <style>
+    :root{
+      /* Paleta Latitude */
+      --lat-blue:#1B365D;     /* primario */
+      --lat-gold:#F4C542;     /* acento */
+      --lat-bg:#F2F4F7;       /* fondo claro */
+      --lat-ink:#1F1F1F;      /* texto claro */
+      --lat-card:#FFFFFF;     /* tarjetas claro */
+      --lat-line:#E5E7EB;     /* bordes claro */
+
+      --bg:var(--lat-bg); --card:var(--lat-card); --muted:#6b7280; --ink:var(--lat-ink); --line:var(--lat-line);
+      --primary:var(--lat-blue); --primary-ink:#ffffff;
+      --chip:#6b7280; --chip-ink:#ffffff;
+      --sticky-shadow: 8px 0 10px -8px rgba(0,0,0,.15);
+      --warn:#f59e0b; --danger:#ef4444;
+      --rowPad:8px;
+
+      /* Color del logotipo monocromo (se sobreescribe en dark) */
+      --logo-color: var(--lat-blue);
+    }
+    body.dark{
+      --bg:#0E1621; --card:#121A25; --muted:#9aa4ad; --ink:#E5E7EB; --line:#1f2a36;
+      --primary:#3b82f6; --primary-ink:#0b0e12;
+      --chip:#334155; --chip-ink:#e5eef5;
+      --sticky-shadow: 8px 0 12px -8px rgba(0,0,0,.45);
+      --logo-color: #FFFFFF; /* logo blanco en modo oscuro */
+    }
+    *{ box-sizing:border-box }
+    body{
+      font-family: "Inter","DIN","Bahnschrift","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+      background:var(--bg); color:var(--ink); margin:0;
+    }
+
+    header.appbar{
+      position:sticky; top:0; z-index:5; background:var(--bg);
+      border-bottom:1px solid var(--line); padding:10px 16px;
+      display:flex; align-items:center; gap:8px; justify-content:space-between;
+      transition: box-shadow .2s ease;
+    }
+    header.appbar.shadow{ box-shadow: 0 6px 18px -12px rgba(0,0,0,.25) }
+    h1{ margin:0; font-size:18px; font-weight:700 }
+
+    .toolbar{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin:0 }
+    button{ border:none; border-radius:10px; padding:8px 12px; background:var(--primary); color:var(--primary-ink); cursor:pointer; font-weight:600; position:relative }
+    button.secondary{ background:transparent; color:var(--ink); border:1px solid var(--line) }
+    button.ghost{ background:transparent; color:var(--muted); border:1px dashed var(--line) }
+    button.danger{ background:#dc2626; color:#fff }
+    input[type="text"], input[type="number"], input[type="date"], select, textarea{
+      width:100%; border:1px solid var(--line); border-radius:10px; padding:6px 8px; outline:none; font:inherit; background:var(--card); color:var(--ink)
+    }
+    textarea{ resize:none; min-height:34px; line-height:1.4 }
+
+    /* Acento dorado sutil en hover de botones */
+    button:hover::after{
+      content:""; position:absolute; inset:0;
+      box-shadow: 0 0 0 2px rgba(244,197,66,.18) inset;
+      border-radius: inherit;
+    }
+
+    .save-status{ position:fixed; right:10px; top:10px; background:var(--card); color:var(--ink);
+      border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:12px; opacity:0; transition: all .4s ease-out; transform: translateY(-10px); }
+    .save-status.show{ opacity:1; transform: translateY(0); }
+
+    .container{
+      width:100%;
+      max-width:none;
+      margin:10px auto;
+      padding:0 10px;
+      display:flex;
+      flex-direction:column;
+      gap:12px
+    }
+
+    .filters.seg{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px; display:flex; gap:8px; flex-wrap:wrap; justify-content:center; transition: all .25s ease; }
+    .filters .fld{ display:flex; gap:6px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:6px 8px }
+    .filters label{ font-size:12px; color:var(--muted) }
+    .hidden { opacity:0; transform: scaleY(0.98); height:0; overflow:hidden; }
+
+    /* Logo monocromo con máscara (azul en claro, blanco en oscuro) */
+    .logo-mask{
+      width: 140px; height: 28px;
+      background: var(--logo-color);
+      -webkit-mask: url("./logo-latitude-white.png") center/contain no-repeat;
+      mask: url("./logo-latitude-white.png") center/contain no-repeat;
+    }
+
+    /* Grupos */
+    .group{
+      background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+      transition: box-shadow .2s, transform .1s;
+    }
+    .group:hover { box-shadow: 0 4px 12px rgba(0,0,0,.12); transform: translateY(-1px); }
+
+    .group-header{
+      display:grid; grid-template-columns: 36px 1fr auto auto auto auto; gap:10px; align-items:center; padding:10px 12px; color:#fff;
+    }
+    .group-handle{ cursor:grab; display:flex; align-items:center; justify-content:center; opacity:.9 }
+    .group-handle:active{ cursor:grabbing }
+    .group-title{ font-weight:700; font-size:15px; outline:none }
+    .sum{ font-weight:700; font-variant-numeric: tabular-nums; text-align:right }
+    .sum-wrap{ display:flex; gap:12px; align-items:baseline; justify-content:flex-end }
+    .sum-small{ font-size:12px; opacity:.9 }
+    .collapse-btn{ background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.25); color:#fff }
+
+    /* Gradientes de encabezado por tipo */
+    .type-curso   { background: linear-gradient(90deg,#1B365D,#142947); }
+    .type-ganados { background: linear-gradient(90deg,#059669,#047857); }
+    .type-perdidos{ background: linear-gradient(90deg,#dc2626,#b91c1c); }
+    .type-pausa   { background: linear-gradient(90deg,#f59e0b,#b45309); }
+    .type-otros   { background: linear-gradient(90deg,#6b7280,#4b5563); }
+
+    /* Tabla */
+    .table-wrap{ overflow-x:auto; background:var(--card) }
+    table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed }
+    col{ width:140px }
+    thead th{
+      position:relative; background:#f3f4f6; color:#374151; text-align:left; padding:10px 8px; border-bottom:1px solid var(--line);
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:none
+    }
+    body.dark thead th{ background:#121922; color:#9aa4ad }
+    tbody td{ border-top:1px solid var(--line); padding:var(--rowPad); vertical-align:middle; overflow:hidden; text-overflow:ellipsis; background:var(--card) }
+    .row-handle{ width:36px; text-align:center; cursor:grab; user-select:none; white-space:nowrap; position:sticky; left:0; z-index:2; box-shadow: var(--sticky-shadow) }
+    .sticky-1{ position:sticky; left:36px; z-index:2; box-shadow: var(--sticky-shadow) }
+    .sticky-2{ position:sticky; z-index:2; box-shadow: var(--sticky-shadow) }
+
+    .resizer{ position:absolute; top:0; right:0; width:6px; height:100%; cursor:col-resize; user-select:none }
+    .resizer:hover{ background:rgba(0,0,0,.06) }
+    body.dark .resizer:hover{ background:rgba(255,255,255,.1) }
+
+    .owner-pill{ display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:999px;
+                 color:#fff; font-weight:700; letter-spacing:.5px; cursor:pointer }
+
+    .chip{ display:inline-block; padding:4px 8px; border-radius:8px; font-size:12px; font-weight:700; color:var(--chip-ink); background:var(--chip); cursor:pointer }
+    .etapa-negociacion{ background:#7c3aed } .etapa-cotizacion{ background:#2563eb } .etapa-adjudicacion{ background:#059669 }
+    .etapa-espera{ background:#f59e0b } .etapa-deteccion{ background:#0ea5e9 } .etapa-suspendido{ background:#6b7280 } .etapa-perdido{ background:#dc2626 }
+    .prio-alta{ background:#dc2626 } .prio-media{ background:#f59e0b } .prio-baja{ background:#16a34a }
+
+    .muted{ color:var(--muted); font-size:12px }
+    .cell-display{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+
+    /* Próxima actividad: alertas */
+    .due-over{ background: rgba(239,68,68,.10) }
+    .due-soon{ background: rgba(245,158,11,.12) }
+
+    /* Dropdown Exportar */
+    .dropdown { position:relative; display:inline-block; }
+    .dropdown-menu{
+      position:absolute; right:0; top:110%;
+      background:var(--card); color:var(--ink); border:1px solid var(--line);
+      border-radius:10px; padding:6px; min-width:220px; box-shadow:0 10px 24px rgba(0,0,0,.15);
+      display:none; z-index: 10;
+    }
+    .dropdown-menu button{
+      width:100%; background:transparent; color:var(--ink); border:0; text-align:left; padding:10px; border-radius:8px;
+    }
+    .dropdown-menu button:hover{ background:rgba(0,0,0,.05) }
+    body.dark .dropdown-menu button:hover{ background:rgba(255,255,255,.07) }
+
+    /* Responsive */
+    @media (max-width: 1100px){
+      .col-fuente, .col-prioridad, .col-primerppto, .col-fechappto { display:none }
+    }
+    @media (max-width: 900px){
+      .col-ultcontacto, .col-prob, .col-segmento { display:none }
+    }
+    @media (max-width: 700px){
+      .col-ubicacion, .col-antiguedad { display:none }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="appbar" id="appbar">
+    <!-- Izquierda: título -->
+    <div style="display:flex; align-items:center; gap:10px;">
+      <h1 style="margin-left:6px">CRM Latitude</h1>
+    </div>
+
+    <!-- Derecha: acciones + logo -->
+    <div style="display:flex; align-items:center; gap:14px;">
+      <div class="toolbar">
+        <button id="addGroup">➕ Nueva raíz</button>
+
+        <!-- Exportar con menú -->
+        <div class="dropdown" id="exportDropdown">
+          <button class="secondary" id="exportBtn">⬇️ Exportar ⏷</button>
+          <div class="dropdown-menu" id="exportMenu">
+            <button id="exportXlsx">📊 Exportar a Excel (.xlsx)</button>
+            <button id="exportCsv">📄 Exportar a CSV (.csv)</button>
+          </div>
+        </div>
+
+        <button class="secondary" id="importBtn">⬆️ Importar</button>
+        <button class="secondary" id="backupsBtn">🗂️ Respaldos</button>
+        <button class="secondary" id="toggleFilters">🔎 Filtros</button>
+        <span id="filtersBadge" class="muted"></span>
+        <button class="secondary" id="toggleDark">🌙 / ☀️</button>
+        <input id="importFile" type="file" accept="application/json" class="hidden">
+        <input id="fGlobal" type="text" placeholder="Búsqueda global (nombre, propietario, etapa, ubicación, notas...)" style="min-width:360px;">
+      </div>
+
+      <!-- Logo a la derecha -->
+      <div class="logo-mask" title="Latitude"></div>
+    </div>
+  </header>
+
+  <div id="filtersBar" class="filters seg hidden">
+    <div class="fld">
+      <label>Propietario</label>
+      <select id="fOwners" multiple size="1">
+        <option value="Omar Serna">Omar Serna</option>
+        <option value="Sergio Benavides">Sergio Benavides</option>
+        <option value="Tayde García">Tayde García</option>
+        <option value="Pedro Hernandez">Pedro Hernandez</option>
+      </select>
+    </div>
+    <div class="fld">
+      <label>Etapa</label>
+      <select id="fEtapas" multiple size="1">
+        <option>Negociación</option><option>Cotización de Proyecto</option><option>Adjudicación y Firma</option>
+        <option>Espera/Pausa</option><option>Detección de necesidades</option><option>Suspendido/cancelado</option><option>Perdido</option>
+      </select>
+    </div>
+    <div class="fld">
+      <label>Año</label>
+      <select id="fYear"><option value="">Todos</option></select>
+    </div>
+    <button class="ghost" id="clearFilters">Limpiar filtros</button>
+  </div>
+
+  <div id="groupsContainer" class="container"></div>
+
+  <div id="saveStatus" class="save-status">Guardado ✓</div>
+
+  <script>
+    /***** Catálogos *****/
+    const OWNERS = ["Omar Serna","Sergio Benavides","Tayde García","Pedro Hernandez"];
+    const OWNER_COLORS = { "Omar Serna":"#7c3aed","Sergio Benavides":"#2563eb","Tayde García":"#059669","Pedro Hernandez":"#f59e0b" };
+    const FUENTE = ["Recomendado","Cliente repetitivo","Prospecto"];
+    const ETAPA = ["Negociación","Cotización de Proyecto","Adjudicación y Firma","Espera/Pausa","Detección de necesidades","Suspendido/cancelado","Perdido"];
+    const PRIORIDAD = ["Alta","Media","Baja"];
+    const SEGMENTO = ["Industrial","Vertical","Comercial","Infraestructura","Otro","Institucional","Residencial","Uso Mixto","Vivienda"];
+    const GROUP_TYPES = [
+      {key:"curso", label:"Proyectos en curso", class:"type-curso"},
+      {key:"ganados", label:"Proyectos ganados", class:"type-ganados"},
+      {key:"perdidos", label:"Proyectos perdidos", class:"type-perdidos"},
+      {key:"pausa", label:"Proyectos suspendidos/pausa", class:"type-pausa"},
+      {key:"otros", label:"Otros", class:"type-otros"},
+    ];
+
+    /***** Utilidades *****/
+    const fmtMoney = (n)=> new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(Number(n||0));
+    const shortDate = (iso)=> !iso ? "" : new Date(iso).toLocaleString("es-MX",{month:"short", day:"numeric"}).replace(".","");
+    const daysDiff = (startIso)=> !startIso ? "" : Math.max(0, Math.floor((new Date() - new Date(startIso))/(1000*60*60*24)));
+    const initials = (full)=> { if(!full) return ""; const p = full.trim().split(/\s+/); return ((p[0]?.[0]||"")+(p[p.length-1]?.[0]||"")).toUpperCase(); };
+    const deepClone = (o)=> JSON.parse(JSON.stringify(o));
+    const showSaved = ()=>{
+      const el = document.getElementById("saveStatus");
+      el.classList.add("show");
+      setTimeout(()=> el.classList.remove("show"), 1000);
+    };
+
+    /***** Estado + Historial + Dirty *****/
+    let groups = JSON.parse(localStorage.getItem("crm_groups_v5")||"[]");
+    let dirty = false;
+    const saveRaw = ()=> { localStorage.setItem("crm_groups_v5", JSON.stringify(groups)); dirty = true; };
+    const commit = ()=> { localStorage.setItem("crm_groups_v5", JSON.stringify(groups)); dirty = false; showSaved(); };
+
+    // Autoguardado cada 10s si hubo cambios
+    setInterval(()=>{ if(dirty){ commit(); } }, 10000);
+
+    // Backups automáticos cada 5 min (conserva 10)
+    setInterval(()=>{
+      try{
+        const key="crm_backups_v1";
+        const list = JSON.parse(localStorage.getItem(key)||"[]");
+        const snap = { ts: Date.now(), data: groups };
+        list.push(snap);
+        while(list.length>10) list.shift();
+        localStorage.setItem(key, JSON.stringify(list));
+      }catch{}
+    }, 5*60*1000);
+
+    // Tema
+    const body = document.body;
+    const THEME_KEY = "crm_theme_dark";
+    if(localStorage.getItem(THEME_KEY)==="1") body.classList.add("dark");
+
+    // Sombra al hacer scroll
+    const appbar = document.getElementById("appbar");
+    window.addEventListener("scroll", ()=> appbar.classList.toggle("shadow", window.scrollY>2));
+
+    // Anchos de columna
+    const defaultWidths = [36, 260, 140, 160, 160, 120, 130, 120, 140, 110, 170, 130, 130, 200, 220, 220, 120];
+    let colWidths = JSON.parse(localStorage.getItem("crm_col_widths_v3")||"null") || defaultWidths.slice();
+    const saveWidths = ()=> localStorage.setItem("crm_col_widths_v3", JSON.stringify(colWidths));
+
+    // Filtros + búsqueda global
+    const fOwners = document.getElementById("fOwners");
+    const fEtapas = document.getElementById("fEtapas");
+    const fYear = document.getElementById("fYear");
+    const fGlobal = document.getElementById("fGlobal");
+    const filtersBar = document.getElementById("filtersBar");
+    const FILTERS_KEY = "crm_filters_v3";
+    let filters = JSON.parse(localStorage.getItem(FILTERS_KEY)||"{}");
+    const saveFilters = ()=> localStorage.setItem(FILTERS_KEY, JSON.stringify(filters));
+    const setMulti = (sel, arr)=> [...sel.options].forEach(o=> o.selected = (arr||[]).includes(o.value));
+    function updateFiltersBadge(){
+      const count = (filters.owners?.length||0) + (filters.etapas?.length||0) + (filters.year?1:0) + (filters.query?1:0);
+      const b = document.getElementById("filtersBadge");
+      b.textContent = count ? `(${count} activos)` : "";
+    }
+
+    function rowPassesFilters(r){
+      if(filters.owners?.length && r.Propietario && !filters.owners.includes(r.Propietario)) return false;
+      if(filters.etapas?.length && r.Etapa && !filters.etapas.includes(r.Etapa)) return false;
+      const q = (filters.query||"").toLowerCase();
+      if(q){
+        const hay = [
+          r.Nombre, r.Propietario, r.Fuente, r.Etapa, r.Prioridad, r.Ubicacion,
+          (r.Segmento||[]).join(" "), r.Notas
+        ].map(x=> (x||"").toString().toLowerCase()).some(t=> t.includes(q));
+        if(!hay) return false;
+      }
+      return true;
+    }
+
+    function populateYears(){
+      const years = Array.from(new Set(groups.map(g=> String(g.year||"").trim()).filter(Boolean))).sort();
+      const curr = fYear.value || (filters.year||"");
+      fYear.innerHTML = `<option value="">Todos</option>` + years.map(y=> `<option ${y===curr?'selected':''}>${y}</option>`).join("");
+    }
+
+    const container = document.getElementById("groupsContainer");
+
+    function render(){
+      /* —— PRESERVAR SCROLL ANTES DE RE-PINTAR —— */
+      const prevWindowY = window.scrollY;
+      const prevTablesLeft = [...document.querySelectorAll('.table-wrap')].map(el => el.scrollLeft);
+
+      populateYears();
+      container.innerHTML = "";
+
+      groups.forEach((g, gIndex)=>{
+        if(filters.year && String(g.year||"") !== String(filters.year)) return;
+
+        const groupEl = document.createElement("div");
+        groupEl.className = "group";
+
+        // Header
+        const header = document.createElement("div");
+        const typeMeta = ({"curso":"type-curso","ganados":"type-ganados","perdidos":"type-perdidos","pausa":"type-pausa","otros":"type-otros"})[g.typeKey] || "type-otros";
+        header.className = `group-header ${typeMeta}`;
+
+        const gh = document.createElement("div");
+        gh.className = "group-handle";
+        gh.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 0l3 7-7 3 7 3-3 7"/></svg>`;
+        header.appendChild(gh);
+
+        const title = document.createElement("div");
+        title.className = "group-title";
+        title.contentEditable = true;
+        title.textContent = g.name || "";
+        title.addEventListener("input", ()=>{ g.name = title.textContent.trim(); g.autoName=false; saveRaw(); commit(); });
+        header.appendChild(title);
+
+        const typeSelect = document.createElement("select");
+        ["curso","ganados","perdidos","pausa","otros"].forEach(val=>{
+          const opt=document.createElement("option");
+          opt.value=val; opt.textContent=GROUP_TYPES.find(x=>x.key===val).label;
+          if(val===g.typeKey) opt.selected=true; typeSelect.appendChild(opt);
+        });
+        typeSelect.addEventListener("change", ()=>{
+          g.typeKey = typeSelect.value;
+          if(g.autoName){
+            const lbl = GROUP_TYPES.find(x=>x.key===g.typeKey)?.label || "";
+            g.name = `${lbl} ${g.year||""}`.trim();
+          }
+          saveRaw(); commit(); render();
+        });
+        header.appendChild(typeSelect);
+
+        const yearInput = document.createElement("input");
+        yearInput.type="number"; yearInput.placeholder="Año"; yearInput.value=g.year||""; yearInput.style.width="100px";
+        yearInput.addEventListener("input", ()=>{
+          g.year = yearInput.value;
+          if(g.autoName){
+            const lbl = GROUP_TYPES.find(x=>x.key===g.typeKey)?.label || "";
+            g.name = `${lbl} ${g.year||""}`.trim();
+          }
+          saveRaw(); commit(); render();
+        });
+        header.appendChild(yearInput);
+
+        const totalGeneral = (g.children||[]).reduce((acc,row)=> acc + Number(row.ValorOferta||0), 0);
+        const visibles = (g.children||[]).filter(r=> rowPassesFilters(r));
+        const totalFiltrado = visibles.reduce((acc,row)=> acc + Number(row.ValorOferta||0), 0);
+
+        const sumWrap = document.createElement("div");
+        sumWrap.className = "sum-wrap";
+        const sumAll = document.createElement("div"); sumAll.className="sum"; sumAll.textContent = fmtMoney(totalGeneral);
+        const sumFiltered = document.createElement("div"); sumFiltered.className="sum sum-small";
+        sumFiltered.textContent = (visibles.length === (g.children||[]).length) ? "" : `Filtrado: ${fmtMoney(totalFiltrado)}`;
+        sumWrap.appendChild(sumFiltered); sumWrap.appendChild(sumAll);
+        header.appendChild(sumWrap);
+
+        const actions = document.createElement("div"); actions.className="gh-actions";
+        const addBtn = document.createElement("button"); addBtn.className="collapse-btn"; addBtn.textContent="➕ Proyecto";
+        addBtn.addEventListener("click", ()=> { addRow(gIndex); });
+        const colBtn = document.createElement("button"); colBtn.className="collapse-btn"; colBtn.textContent = g.collapsed ? "▶️ Mostrar" : "🔽 Ocultar";
+        colBtn.addEventListener("click", ()=>{ g.collapsed=!g.collapsed; saveRaw(); commit(); render(); });
+        const delBtn = document.createElement("button"); delBtn.className="collapse-btn"; delBtn.textContent="🗑️ Eliminar";
+        delBtn.addEventListener("click", ()=>{ if(confirm("¿Eliminar esta raíz y todos sus proyectos?")){ groups.splice(gIndex,1); saveRaw(); commit(); render(); }});
+        actions.appendChild(addBtn); actions.appendChild(colBtn); actions.appendChild(delBtn);
+        header.appendChild(actions);
+
+        groupEl.appendChild(header);
+
+        // Tabla
+        const tableWrap = document.createElement("div"); tableWrap.className = "table-wrap " + (g.collapsed ? "hidden" : "");
+        const table = document.createElement("table");
+        const colgroup = document.createElement("colgroup");
+        for(let i=0;i<17;i++){
+          const c = document.createElement("col");
+          c.style.width = (colWidths[i]||defaultWidths[i])+"px";
+          colgroup.appendChild(c);
+        }
+        table.appendChild(colgroup);
+
+        // Forzar ancho mínimo para asegurar scroll horizontal
+        const totalWidth = (colWidths && colWidths.length ? colWidths.reduce((a,b)=> a + (b||0), 0) : 1600);
+        table.style.minWidth = Math.max(totalWidth, 1400) + "px";
+
+        const thead = document.createElement("thead");
+        const trh = document.createElement("tr");
+        const headers = [
+          "","Nombre","Propietario","Fuente de Negocio","Etapa","Prioridad",
+          "Último contacto","Probabilidad","Próxima actividad","Antigüedad",
+          "Valor de la oferta","Fecha de ppto","Primer ppto",
+          "Segmento","Ubicación","Notas","Acciones"
+        ];
+        headers.forEach((hText, idx)=>{
+          const th = document.createElement("th");
+          th.textContent = hText;
+          if(["Fuente de Negocio","Prioridad"].includes(hText)) th.classList.add("col-fuente","col-prioridad");
+          if(hText==="Primer ppto") th.classList.add("col-primerppto");
+          if(hText==="Fecha de ppto") th.classList.add("col-fechappto");
+          if(hText==="Último contacto") th.classList.add("col-ultcontacto");
+          if(hText==="Probabilidad") th.classList.add("col-prob");
+          if(hText==="Segmento") th.classList.add("col-segmento");
+          if(hText==="Ubicación") th.classList.add("col-ubicacion");
+          if(hText==="Antigüedad") th.classList.add("col-antiguedad");
+          const res = document.createElement("div"); res.className="resizer";
+          res.addEventListener("mousedown", (e)=> startResize(e, idx, table, colgroup));
+          th.appendChild(res);
+          trh.appendChild(th);
+        });
+        thead.appendChild(trh);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+
+        visibles.forEach((row)=>{
+          const tr = document.createElement("tr");
+
+          const tdH = document.createElement("td");
+          tdH.className = "row-handle";
+          tdH.textContent = "🧭";
+          tr.appendChild(tdH);
+
+          const tdNombre = textCell(row,"Nombre");
+          tdNombre.classList.add("sticky-1");
+          tr.appendChild(tdNombre);
+
+          const tdOwner = ownerCell(row,"Propietario");
+          tdOwner.classList.add("sticky-2");
+          tr.appendChild(tdOwner);
+
+          tr.appendChild(selectChipCell(row,"Fuente",FUENTE,null));
+          tr.appendChild(selectChipCell(row,"Etapa",ETAPA,(v)=>({
+            "Negociación":"etapa-negociacion","Cotización de Proyecto":"etapa-cotizacion","Adjudicación y Firma":"etapa-adjudicacion",
+            "Espera/Pausa":"etapa-espera","Detección de necesidades":"etapa-deteccion","Suspendido/cancelado":"etapa-suspendido","Perdido":"etapa-perdido"
+          }[v]||""), true));
+          tr.appendChild(selectChipCell(row,"Prioridad",PRIORIDAD,(v)=>({"Alta":"prio-alta","Media":"prio-media","Baja":"prio-baja"}[v]||""), true));
+
+          const tdUC = dateCellInline(row,"UltimoContacto");
+          const daysUC = daysDiff(row.UltimoContacto);
+          tdUC.title = daysUC ? `Último contacto hace ${daysUC} días` : "Sin registro";
+          tdUC.classList.add("col-ultcontacto");
+          tr.appendChild(tdUC);
+
+          tr.appendChild(percentCellInline(row,"Probabilidad"));
+
+          const tdPA = dateCellInline(row,"ProximaActividad");
+          tdPA.classList.add("col-prox");
+          const today = new Date(), d = row.ProximaActividad ? new Date(row.ProximaActividad) : null;
+          if(d){
+            const diff = Math.floor((d - today)/(1000*60*60*24));
+            if(diff < 0) tdPA.classList.add("due-over");
+            else if(diff <= 3) tdPA.classList.add("due-soon");
+          }
+          tr.appendChild(tdPA);
+
+          const tdAnt = document.createElement("td");
+          tdAnt.className="muted cell-display col-antiguedad"; tdAnt.textContent = daysDiff(row.createdAt);
+          tr.appendChild(tdAnt);
+
+          tr.appendChild(moneyCell(row,"ValorOferta", ()=>{ commit(); render(); }));
+
+          const tdFP = dateCellInline(row,"FechaPpto"); tdFP.classList.add("col-fechappto"); tr.appendChild(tdFP);
+          const tdPP = dateCellInline(row,"PrimerPpto"); tdPP.classList.add("col-primerppto"); tr.appendChild(tdPP);
+          tr.appendChild(tagsCell(row,"Segmento", SEGMENTO));
+          const tdUb = locationCell(row,"Ubicacion"); tdUb.classList.add("col-ubicacion"); tr.appendChild(tdUb);
+
+          tr.appendChild(notesCell(row,"Notas"));
+
+          const tdA = document.createElement("td");
+          const del = document.createElement("button"); del.className="danger"; del.textContent="Eliminar";
+          del.addEventListener("click", ()=>{ if(confirm("¿Eliminar este proyecto?")){
+            const idxAll = g.children.indexOf(row); if(idxAll>-1){ g.children.splice(idxAll,1); saveRaw(); commit(); render(); }
+          }});
+          tdA.appendChild(del);
+          tr.appendChild(tdA);
+
+          enableSwipeToDelete(tr, tdA);
+
+          tbody.appendChild(tr);
+        });
+
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        groupEl.appendChild(tableWrap);
+        container.appendChild(groupEl);
+
+        // Sortable filas
+        new Sortable(tbody, {
+          animation:150, handle: ".row-handle",
+          onEnd: ()=>{
+            const newVisible = [...tbody.querySelectorAll("tr")].map(tr=> readRowFromCells(tr));
+            const remaining = (g.children||[]).filter(r=> !rowPassesFilters(r));
+            g.children = [...newVisible, ...remaining];
+            saveRaw(); commit(); render();
+          }
+        });
+
+        applyStickyOffsets(table, colgroup);
+        applyExcelNavigation(tbody);
+      });
+
+      // Sortable grupos
+      new Sortable(container,{
+        animation:150, handle: ".group-handle",
+        onEnd: ()=>{
+          const newGroups = [];
+          [...container.children].forEach(card=>{
+            const title = card.querySelector(".group-title")?.textContent?.trim() || "";
+            const found = groups.find(gr=> (gr.name||"")===title);
+            if(found) newGroups.push(found);
+          });
+          if(newGroups.length===groups.length){ groups = newGroups; saveRaw(); commit(); render(); }
+        }
+      });
+
+      /* —— RESTAURAR SCROLL DESPUÉS DE RE-PINTAR —— */
+      const newTables = [...document.querySelectorAll('.table-wrap')];
+      newTables.forEach((el, i) => { if(prevTablesLeft[i]!=null) el.scrollLeft = prevTablesLeft[i]; });
+      window.scrollTo({ top: prevWindowY });
+
+      updateFiltersBadge();
+    }
+
+    /***** Navegación tipo Excel *****/
+    function applyExcelNavigation(tbody){
+      const focusables = [...tbody.querySelectorAll('input, select, textarea')];
+
+      const moveLinear = (el, delta)=>{
+        const idx = focusables.indexOf(el);
+        const next = focusables[idx + delta];
+        if(next){ next.focus(); if(next.select) next.select(); next.scrollIntoView({block:'nearest', inline:'nearest'}); }
+      };
+
+      const moveByArrow = (el, dRow, dCol)=>{
+        const td = el.closest('td'); const tr = el.closest('tr'); if(!td || !tr) return;
+        const cellIndex = td.cellIndex;
+        const rowIndex  = [...tr.parentElement.children].indexOf(tr);
+        const body = tr.parentElement;
+        const targetRow = body.children[rowIndex + dRow];
+        if(!targetRow) return;
+
+        let targetCell = targetRow.children[cellIndex + dCol];
+        let guard=0;
+        while(targetCell && targetCell.offsetParent===null && guard<10){
+          targetCell = targetRow.children[cellIndex + dCol + (++guard)];
+        }
+        if(!targetCell) return;
+
+        const targetInput = targetCell.querySelector('input, select, textarea');
+        if(targetInput){
+          targetInput.focus(); if(targetInput.select) targetInput.select();
+          targetInput.scrollIntoView({block:'nearest', inline:'nearest'});
+        }
+      };
+
+      focusables.forEach(el=>{
+        el.addEventListener('keydown',(e)=>{
+          if(e.key==="Tab"){
+            e.preventDefault();
+            moveLinear(el, e.shiftKey ? -1 : +1);
+          }else if(e.key==="Enter"){
+            e.preventDefault();
+            moveLinear(el, e.shiftKey ? -1 : +1);
+          }else if(e.key==="ArrowRight"){
+            if(el.selectionEnd===el.value?.length || el.tagName!=="INPUT"){ e.preventDefault(); moveByArrow(el, 0, +1); }
+          }else if(e.key==="ArrowLeft"){
+            if(el.selectionStart===0 || el.tagName!=="INPUT"){ e.preventDefault(); moveByArrow(el, 0, -1); }
+          }else if(e.key==="ArrowDown"){
+            e.preventDefault(); moveByArrow(el, +1, 0);
+          }else if(e.key==="ArrowUp"){
+            e.preventDefault(); moveByArrow(el, -1, 0);
+          }
+        });
+      });
+    }
+
+    /***** Sticky offsets *****/
+    function applyStickyOffsets(table, colgroup){
+      const w0 = parseInt(colgroup.children[0].style.width);
+      const w1 = parseInt(colgroup.children[1].style.width);
+      table.querySelectorAll(".sticky-1").forEach(td=> td.style.left = w0+"px");
+      table.querySelectorAll(".sticky-2").forEach(td=> td.style.left = (w0+w1)+"px");
+    }
+
+    /***** Redimensionado columnas *****/
+    function startResize(e, colIndex, table, colgroup){
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = colWidths[colIndex] || defaultWidths[colIndex];
+      function onMove(ev){
+        const delta = ev.clientX - startX;
+        const newW = Math.max(60, startWidth + delta);
+        colWidths[colIndex] = newW;
+        colgroup.children[colIndex].style.width = newW + "px";
+        applyStickyOffsets(table, colgroup);
+      }
+      function onUp(){
+        saveWidths();
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      }
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    }
+
+    /***** Celdas *****/
+    function textCell(row,key){
+      const td = document.createElement("td");
+      const input = document.createElement("input");
+      input.type="text"; input.value=row[key]||"";
+      input.addEventListener("input", ()=>{ row[key]=input.value; saveRaw(); });
+      input.addEventListener("change", ()=>{ commit(); });
+      td.appendChild(input); return td;
+    }
+    function moneyCell(row,key,onAfterCommit){
+      const td = document.createElement("td"); td.className="money";
+      const input = document.createElement("input"); input.type="number"; input.step="1"; input.min="0"; input.value=row[key]||"";
+      const hint = document.createElement("div"); hint.className="muted cell-display"; hint.textContent=fmtMoney(row[key]||0);
+      input.addEventListener("input", ()=>{ row[key]=Number(input.value||0); hint.textContent=fmtMoney(row[key]||0); saveRaw(); });
+      input.addEventListener("blur", ()=>{ commit(); onAfterCommit&&onAfterCommit(); });
+      input.addEventListener("keydown", (e)=>{ if(e.key==="Enter"){ e.preventDefault(); input.blur(); } });
+      td.appendChild(input); td.appendChild(hint); return td;
+    }
+    function makeInlineEditable(td, displayEl, editorEl){
+      editorEl.classList.add("hidden");
+      td.appendChild(displayEl); td.appendChild(editorEl);
+      td.addEventListener("click", (e)=>{
+        if(e.target===editorEl) return;
+        displayEl.classList.add("hidden");
+        editorEl.classList.remove("hidden");
+        editorEl.focus();
+      });
+      editorEl.addEventListener("blur", ()=>{
+        editorEl.classList.add("hidden");
+        displayEl.classList.remove("hidden");
+      });
+    }
+    function dateCellInline(row,key){
+      const td = document.createElement("td");
+      const disp = document.createElement("div"); disp.className="cell-display"; disp.textContent = shortDate(row[key]);
+      const input = document.createElement("input"); input.type="date"; input.value = row[key]||"";
+      input.addEventListener("input", ()=>{ row[key]=input.value; disp.textContent=shortDate(input.value); saveRaw(); });
+      input.addEventListener("change", ()=>{ commit(); });
+      makeInlineEditable(td, disp, input); return td;
+    }
+    function percentCellInline(row,key){
+      const td = document.createElement("td");
+      const disp = document.createElement("div"); disp.className="cell-display"; disp.textContent = ((row[key]||0)+"%");
+      const input = document.createElement("input"); input.type="number"; input.min="0"; input.max="100"; input.step="1";
+      input.value = row[key]||0;
+      input.addEventListener("input", ()=>{ row[key]=Number(input.value||0); disp.textContent=(input.value||0)+"%"; saveRaw(); });
+      input.addEventListener("change", ()=>{ commit(); });
+      makeInlineEditable(td, disp, input); return td;
+    }
+    function ownerCell(row,key){
+      const td = document.createElement("td");
+      const pill = document.createElement("div");
+      pill.className="owner-pill";
+      pill.style.background = OWNER_COLORS[row[key]] || "#111827";
+      pill.textContent = initials(row[key]||"");
+      pill.title = row[key] || "Sin asignar";
+
+      const sel = document.createElement("select"); sel.className="hidden";
+      ["",...OWNERS].forEach(o=>{ const opt=document.createElement("option"); opt.value=o; opt.textContent=o; if(o===row[key]) opt.selected=true; sel.appendChild(opt); });
+      sel.addEventListener("change", ()=>{
+        row[key]=sel.value;
+        pill.textContent = initials(sel.value||"");
+        pill.style.background = OWNER_COLORS[sel.value] || "#111827";
+        pill.title = sel.value || "Sin asignar";
+        saveRaw(); commit();
+        sel.classList.add("hidden");
+      });
+      sel.addEventListener("blur", ()=> sel.classList.add("hidden"));
+      pill.addEventListener("click", ()=>{ sel.classList.remove("hidden"); sel.focus(); });
+
+      td.appendChild(pill); td.appendChild(sel);
+      return td;
+    }
+    function selectChipCell(row,key,options,classFn,whiteText){
+      const td = document.createElement("td");
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      const apply = ()=>{
+        chip.textContent = row[key] || "—";
+        if(classFn){
+          const cls = classFn(row[key]||""); chip.className = "chip " + (cls||"");
+        }else{ chip.style.background="var(--chip)"; chip.style.color="var(--chip-ink)"; }
+        if(whiteText) chip.style.color="#fff";
+      };
+      apply();
+      const sel = document.createElement("select"); sel.className="hidden";
+      ["",...options].forEach(o=>{ const opt=document.createElement("option"); opt.value=o; opt.textContent=o; if(o===row[key]) opt.selected=true; sel.appendChild(opt); });
+      sel.addEventListener("change", ()=>{ row[key]=sel.value; apply(); saveRaw(); commit(); sel.classList.add("hidden"); });
+      chip.addEventListener("click", ()=>{ sel.classList.remove("hidden"); sel.focus(); });
+      sel.addEventListener("blur", ()=> sel.classList.add("hidden"));
+      td.appendChild(chip); td.appendChild(sel);
+      return td;
+    }
+    function tagsCell(row,key,options){
+      const td = document.createElement("td");
+      row[key] = Array.isArray(row[key]) ? row[key] : [];
+      const wrap = document.createElement("div"); wrap.className="tags";
+      const renderTags = ()=>{
+        wrap.innerHTML = "";
+        row[key].forEach(tag=>{
+          const t=document.createElement("span"); t.className="tag"; t.textContent=tag;
+          const x=document.createElement("button"); x.textContent="×";
+          x.addEventListener("click", ()=>{ row[key]=row[key].filter(v=>v!==tag); saveRaw(); commit(); render(); });
+          t.appendChild(x); wrap.appendChild(t);
+        });
+      };
+      const addBtn = document.createElement("button"); addBtn.className="ghost"; addBtn.textContent="+ Agregar";
+      const sel = document.createElement("select"); sel.className="hidden";
+      const ph = document.createElement("option"); ph.value=""; ph.textContent="Seleccionar segmento..."; sel.appendChild(ph);
+      options.forEach(o=>{ const opt=document.createElement("option"); opt.value=o; opt.textContent=o; sel.appendChild(opt); });
+      addBtn.addEventListener("click", ()=>{ sel.classList.remove("hidden"); sel.focus(); });
+      sel.addEventListener("change", ()=>{ const v=sel.value; sel.value=""; sel.classList.add("hidden");
+        if(v && !row[key].includes(v)){ row[key].push(v); saveRaw(); commit(); render(); }
+      });
+      sel.addEventListener("blur", ()=> sel.classList.add("hidden"));
+      renderTags();
+      td.appendChild(wrap); td.appendChild(addBtn); td.appendChild(sel);
+      return td;
+    }
+    function locationCell(row,key){
+      const td = document.createElement("td");
+      const input = document.createElement("input"); input.type="text"; input.value=row[key]||""; input.placeholder="Ciudad, estado o dirección…";
+      input.addEventListener("input", ()=>{ row[key]=input.value; saveRaw(); });
+      input.addEventListener("change", ()=>{ commit(); });
+
+      const searchBtn = document.createElement("button"); searchBtn.className="ghost"; searchBtn.textContent="🔎";
+      searchBtn.title="Buscar ubicación";
+      searchBtn.addEventListener("click", async ()=>{
+        const q = (input.value||"").trim();
+        if(!q){ alert("Escribe una dirección o lugar para buscar."); return; }
+        searchBtn.disabled = true; searchBtn.textContent = "…";
+        try{
+          const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=1&addressdetails=1`);
+          const arr = await resp.json();
+          if(arr && arr[0]){
+            const a = arr[0];
+            const city = a.address?.city || a.address?.town || a.address?.village || a.address?.county || "";
+            const state = a.address?.state || "";
+            const country = a.address?.country || "";
+            const pretty = [city,state,country].filter(Boolean).join(", ") || a.display_name;
+            row[key] = pretty; input.value = pretty; saveRaw(); commit();
+          }else{ alert("No se encontró esa ubicación."); }
+        }catch{ alert("Error buscando ubicación."); }
+        finally{ searchBtn.disabled=false; searchBtn.textContent="🔎"; }
+      });
+
+      const gps = document.createElement("button"); gps.className="ghost"; gps.textContent="📍"; gps.title="Usar mi ubicación";
+      gps.addEventListener("click", ()=>{
+        if(!navigator.geolocation){ alert("Geolocalización no soportada"); return; }
+        gps.disabled = true; gps.textContent = "…";
+        navigator.geolocation.getCurrentPosition(async (pos)=>{
+          const {latitude:lat, longitude:lng} = pos.coords;
+          try{
+            const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+            const j = await resp.json();
+            const city = j.address?.city || j.address?.town || j.address?.village || j.address?.county || "";
+            const state = j.address?.state || "";
+            const country = j.address?.country || "";
+            const pretty = [city,state,country].filter(Boolean).join(", ");
+            row[key] = pretty || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          }catch{
+            row[key] = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          }
+          input.value = row[key]; saveRaw(); commit();
+          gps.disabled=false; gps.textContent="📍";
+        }, (err)=>{
+          alert("No se pudo obtener ubicación: " + err.message);
+          gps.disabled=false; gps.textContent="📍";
+        }, { enableHighAccuracy:true, timeout:10000, maximumAge:0 });
+      });
+
+      const wrap = document.createElement("div");
+      wrap.style.display = "grid"; wrap.style.gridTemplateColumns = "1fr auto auto"; wrap.style.gap="6px";
+      wrap.appendChild(input); wrap.appendChild(searchBtn); wrap.appendChild(gps);
+      td.appendChild(wrap);
+      return td;
+    }
+    function notesCell(row,key){
+      const td = document.createElement("td");
+      const preview = document.createElement("div");
+      preview.className = "cell-display";
+      preview.textContent = (row[key]||"").slice(0,120);
+      if((row[key]||"").length>120) preview.textContent += "…";
+
+      const ta = document.createElement("textarea");
+      ta.classList.add("hidden");
+      ta.value = row[key]||"";
+      const autosize = ()=>{ ta.style.height = "auto"; ta.style.height = (ta.scrollHeight)+"px"; };
+      autosize();
+
+      td.addEventListener("click", (e)=>{
+        if(e.target===ta) return;
+        preview.classList.add("hidden");
+        ta.classList.remove("hidden");
+        ta.focus(); autosize();
+      });
+      ta.addEventListener("input", ()=>{ row[key]=ta.value; saveRaw(); autosize(); });
+      ta.addEventListener("blur", ()=>{ preview.textContent = (row[key]||""); if(preview.textContent.length>120) preview.textContent = preview.textContent.slice(0,120)+"…"; ta.classList.add("hidden"); preview.classList.remove("hidden"); commit(); });
+
+      td.appendChild(preview); td.appendChild(ta);
+      return td;
+    }
+    function readRowFromCells(tr){
+      const q = (idx, sel)=> tr.children[idx]?.querySelector(sel);
+      return {
+        Nombre: q(1,"input")?.value || "",
+        Propietario: q(2,"select")?.value || "",
+        Fuente: q(3,"select")?.value || "",
+        Etapa: q(4,"select")?.value || "",
+        Prioridad: q(5,"select")?.value || "",
+        UltimoContacto: q(6,"input")?.value || "",
+        Probabilidad: Number(q(7,"input")?.value || 0),
+        ProximaActividad: q(8,"input")?.value || "",
+        ValorOferta: Number(q(10,"input")?.value || 0),
+        FechaPpto: q(11,"input")?.value || "",
+        PrimerPpto: q(12,"input")?.value || "",
+        Segmento: Array.from(tr.children[13]?.querySelectorAll(".tag")||[]).map(t=>t.childNodes[0]?.nodeValue?.trim()).filter(Boolean),
+        Ubicacion: q(14,"input")?.value || "",
+        Notas: tr.children[15]?.querySelector("textarea")?.value || ""
+      };
+    }
+
+    /***** Gestos móviles: swipe left para eliminar *****/
+    function enableSwipeToDelete(tr, tdActions){
+      let startX=0, curX=0, touching=false;
+      tr.addEventListener("touchstart",(e)=>{ touching=true; startX=e.touches[0].clientX; tr.style.transition=""; });
+      tr.addEventListener("touchmove",(e)=>{ if(!touching) return; curX=e.touches[0].clientX; const dx = curX-startX; if(dx<0){ tr.style.transform = `translateX(${dx}px)`; }});
+      tr.addEventListener("touchend",()=>{ touching=false; const dx=curX-startX; tr.style.transition="transform .2s"; if(dx<-80){ tr.style.transform="translateX(-80px)"; } else { tr.style.transform=""; }});
+      tdActions.addEventListener("click", ()=>{ tr.style.transform=""; });
+    }
+
+    /***** Acciones *****/
+    function addRow(gIndex){
+      const r = {
+        createdAt: new Date().toISOString().slice(0,10),
+        Nombre:"", Propietario:"", Fuente:"", Etapa:"", Prioridad:"",
+        UltimoContacto:"", Probabilidad:0, ProximaActividad:"",
+        ValorOferta:0, FechaPpto:"", PrimerPpto:"", Segmento:[], Ubicacion:"", Notas:""
+      };
+      groups[gIndex].children = groups[gIndex].children || [];
+      groups[gIndex].children.push(r); saveRaw(); commit(); render();
+    }
+
+    document.getElementById("addGroup").addEventListener("click", ()=>{
+      const year = new Date().getFullYear();
+      groups.push({ id: crypto.randomUUID(), typeKey:"curso", year:String(year), name:`Proyectos en curso ${year}`, autoName:true, collapsed:false, children:[] });
+      saveRaw(); commit(); render();
+    });
+
+    // Exportar: Dropdown + lógica
+    const exportBtn = document.getElementById("exportBtn");
+    const exportMenu = document.getElementById("exportMenu");
+    document.getElementById("exportDropdown").addEventListener("click", (e)=>{
+      if(e.target.id === "exportBtn") {
+        exportMenu.style.display = (exportMenu.style.display==="block" ? "none" : "block");
+      }
+    });
+    document.addEventListener("click",(e)=>{
+      if(!document.getElementById("exportDropdown").contains(e.target)){
+        exportMenu.style.display = "none";
+      }
+    });
+
+    function rowsForExport(){
+      const HEADERS = [
+        "Nombre","Propietario","Fuente de Negocio","Etapa","Prioridad",
+        "Último contacto","Probabilidad","Próxima actividad","Antigüedad (días)",
+        "Valor de la oferta","Fecha de ppto","Primer ppto","Segmento","Ubicación","Notas",
+        "Raíz / Grupo","Año"
+      ];
+      const out = [];
+      (groups||[]).forEach(g=>{
+        (g.children||[]).forEach(r=>{
+          out.push({
+            "Nombre": r.Nombre || "",
+            "Propietario": r.Propietario || "",
+            "Fuente de Negocio": r.Fuente || "",
+            "Etapa": r.Etapa || "",
+            "Prioridad": r.Prioridad || "",
+            "Último contacto": r.UltimoContacto || "",
+            "Probabilidad": (r.Probabilidad ?? 0) + "%",
+            "Próxima actividad": r.ProximaActividad || "",
+            "Antigüedad (días)": daysDiff(r.createdAt) || 0,
+            "Valor de la oferta": Number(r.ValorOferta||0),
+            "Fecha de ppto": r.FechaPpto || "",
+            "Primer ppto": r.PrimerPpto || "",
+            "Segmento": Array.isArray(r.Segmento) ? r.Segmento.join(", ") : "",
+            "Ubicación": r.Ubicacion || "",
+            "Notas": r.Notas || "",
+            "Raíz / Grupo": g.name || "",
+            "Año": g.year || ""
+          });
+        });
+      });
+      return { headers: HEADERS, rows: out };
+    }
+
+    function exportCSV(){
+      const {headers, rows} = rowsForExport();
+      const csv = [
+        headers.join(","), 
+        ...rows.map(r=> headers.map(h=>{
+          const val = (r[h] ?? "").toString().replace(/"/g,'""');
+          return /[",\n]/.test(val) ? `"${val}"` : val;
+        }).join(","))
+      ].join("\n");
+
+      const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"});
+      const y = new Date().getFullYear();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `CRM_Latitude_${y}.csv`;
+      a.click();
+    }
+
+    // Excel: versión robusta con Blob
+    function exportXLSX(){
+      const {headers, rows} = rowsForExport();
+      const ws_data = [headers, ...rows.map(r=> headers.map(h=> r[h]))];
+      const ws = XLSX.utils.aoa_to_sheet(ws_data);
+
+      // Convertir "Valor de la oferta" a numérico y aplicar formato
+      const moneyCol = headers.indexOf("Valor de la oferta");
+      if(moneyCol>=0 && ws['!ref']){
+        const range = XLSX.utils.decode_range(ws['!ref']);
+        for(let R=1; R<=range.e.r; R++){
+          const addr = XLSX.utils.encode_cell({r:R, c:moneyCol});
+          const cell = ws[addr];
+          if(cell){
+            const v = Number(cell.v ?? cell.w ?? 0);
+            ws[addr] = { t: 'n', v, z: '"$"#,##0' };
+          }
+        }
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "CRM Latitude");
+      const y = new Date().getFullYear();
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `CRM_Latitude_${y}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(()=> URL.revokeObjectURL(a.href), 1000);
+    }
+
+    document.getElementById("exportCsv").addEventListener("click", ()=>{ exportCSV(); exportMenu.style.display="none"; });
+    document.getElementById("exportXlsx").addEventListener("click", ()=>{ exportXLSX(); exportMenu.style.display="none"; });
+
+    document.getElementById("importBtn").addEventListener("click", ()=> document.getElementById("importFile").click());
+    document.getElementById("importFile").addEventListener("change", (e)=>{
+      const f = e.target.files[0]; if(!f) return;
+      const r = new FileReader();
+      r.onload = (ev)=>{
+        try{
+          const arr = JSON.parse(ev.target.result);
+          if(Array.isArray(arr)){ groups = arr; saveRaw(); commit(); render(); }
+          else alert("Archivo inválido");
+        }catch{ alert("No se pudo leer el JSON"); }
+      };
+      r.readAsText(f);
+    });
+
+    // Respaldos: ver y restaurar
+    document.getElementById("backupsBtn").addEventListener("click", ()=>{
+      const key="crm_backups_v1";
+      const list = JSON.parse(localStorage.getItem(key)||"[]");
+      if(!list.length){ alert("No hay respaldos automáticos aún."); return; }
+      const menu = list.map((b,i)=> `${i+1}. ${new Date(b.ts).toLocaleString()}`).join("\n");
+      const pick = prompt("Elige respaldo a restaurar:\n"+menu+"\n\nEscribe el número:");
+      const idx = Number(pick)-1;
+      if(idx>=0 && idx<list.length){
+        if(confirm("¿Restaurar este respaldo? Se reemplazarán los datos actuales.")){
+          groups = list[idx].data; saveRaw(); commit(); render();
+        }
+      }
+    });
+
+    // Mostrar/ocultar filtros (plegado por defecto) + badge
+    filtersBar.classList.add("hidden");
+    document.getElementById("toggleFilters").addEventListener("click", ()=> filtersBar.classList.toggle("hidden"));
+    document.getElementById("clearFilters").addEventListener("click", ()=>{
+      filters = {}; saveFilters();
+      fGlobal.value=""; updateFiltersBadge(); render();
+    });
+
+    // Filtros select + búsqueda global
+    fOwners?.addEventListener("change", ()=>{ filters.owners = Array.from(fOwners.selectedOptions).map(o=>o.value); saveFilters(); updateFiltersBadge(); render(); });
+    fEtapas?.addEventListener("change", ()=>{ filters.etapas = Array.from(fEtapas.selectedOptions).map(o=>o.value); saveFilters(); updateFiltersBadge(); render(); });
+    fYear?.addEventListener("change", ()=>{ filters.year = fYear.value || ""; saveFilters(); updateFiltersBadge(); render(); });
+    fGlobal?.addEventListener("input", ()=>{ filters.query = fGlobal.value.trim(); saveFilters(); updateFiltersBadge(); render(); });
+
+    // Dark mode
+    document.getElementById("toggleDark").addEventListener("click", ()=>{
+      body.classList.toggle("dark");
+      localStorage.setItem(THEME_KEY, body.classList.contains("dark") ? "1" : "0");
+    });
+
+    // Bootstrap si no hay datos
+    function bootstrapIfEmpty(){
+      if(groups.length===0){
+        groups = [{ id: crypto.randomUUID(), typeKey:"curso", year:"2025", name:"Proyectos en curso 2025", autoName:true, collapsed:false, children:[] }];
+        saveRaw(); commit();
+      }
+    }
+    bootstrapIfEmpty();
+    render();
+  </script>
+</body>
+</html>
